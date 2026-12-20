@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from urllib.parse import unquote
 from xml.etree.ElementTree import Element, ParseError
 
 from defusedxml.common import DefusedXmlException
@@ -29,17 +30,53 @@ def _text(value: object) -> str | None:
     return str(value).strip() or None if value is not None else None
 
 
+def _identifier(value: object) -> str | None:
+    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, str))):
+        raise MountError("잘못된 식별자")
+    return _text(value)
+
+
+def _count(value: object) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return int(value)
+    raise MountError("잘못된 페이지 또는 전체 건수")
+
+
+def _check_key(value: object, key: str) -> None:
+    if isinstance(value, str):
+        if key in value or key in unquote(value):
+            raise MountError("응답에 인증키 포함")
+    elif isinstance(value, dict):
+        for field_name, item in value.items():
+            _check_key(field_name, key)
+            _check_key(item, key)
+    elif isinstance(value, list):
+        for item in value:
+            _check_key(item, key)
+
+
+def _coordinate(value: object) -> float:
+    try:
+        return float(_text(value) or "nan")
+    except ValueError:
+        return float("nan")
+
+
 def _record(row: dict[str, object]) -> Record:
-    identifier = _text(row.get("poiId")) or _text(row.get("crseId"))
+    poi = _identifier(row.get("poiId"))
+    course = _identifier(row.get("crseId"))
+    identifier = poi or course
     if not identifier:
         raise MountError("poiId 또는 crseId 누락")
-    lat = float(_text(row.get("lat")) or "nan")
-    lon = float(_text(row.get("lot")) or "nan")
+    lat = _coordinate(row.get("lat"))
+    lon = _coordinate(row.get("lot"))
     valid = -90 <= lat <= 90 and -180 <= lon <= 180 and lat != 0 and lon != 0
     return Record(
         source_id=identifier,
         name=_text(row.get("placeNm")) or _text(row.get("plcNm")),
-        trail_id=_text(row.get("frtrlId")),
+        trail_id=_identifier(row.get("frtrlId")),
         trail_name=_text(row.get("frtrlNm")),
         latitude=lat if valid else None,
         longitude=lon if valid else None,
@@ -61,13 +98,15 @@ def _xml(data: bytes) -> dict[str, object]:
     }
 
 
-def parse_page(data: bytes, page: int) -> tuple[list[Record], int]:
+def parse_page(data: bytes, page: int, *, key: str = "") -> tuple[list[Record], int]:
     try:
         if data.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<"):
             response = _xml(data)
         else:
             payload = json.loads(data)
             response = payload.get("response", payload)
+        if key:
+            _check_key(response, key)
         header = response.get("header")
         if not isinstance(header, dict):
             raise MountError("OpenAPI 응답 오류")
@@ -77,9 +116,9 @@ def parse_page(data: bytes, page: int) -> tuple[list[Record], int]:
         if code not in ("0", "00", "0000"):
             raise MountError("OpenAPI 결과 코드 오류")
         body = response["body"]
-        if not isinstance(body, dict) or int(body["pageNo"]) != page:
+        if not isinstance(body, dict) or _count(body["pageNo"]) != page:
             raise MountError("OpenAPI 페이지 불일치")
-        total = int(body["totalCount"])
+        total = _count(body["totalCount"])
         rows = body.get("items") or []
         if isinstance(rows, dict):
             rows = rows["item"] or []
@@ -88,5 +127,13 @@ def parse_page(data: bytes, page: int) -> tuple[list[Record], int]:
         if total < 0 or not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise MountError("OpenAPI 목록 형식 오류")
         return [_record(row) for row in rows], total
-    except (ValueError, AttributeError, KeyError, TypeError, ParseError, DefusedXmlException):
+    except (
+        RecursionError,
+        ValueError,
+        AttributeError,
+        KeyError,
+        TypeError,
+        ParseError,
+        DefusedXmlException,
+    ):
         raise MountError("OpenAPI 응답 파싱 실패") from None

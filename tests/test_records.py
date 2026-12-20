@@ -96,3 +96,62 @@ async def test_live_records(dataset):
     async with MountClient() as c:
         row = await anext(c.iter_records(dataset, page_size=1))
         assert row.source_id and row.raw
+
+
+@pytest.mark.parametrize("field", ["poiId", "crseId", "frtrlId", "pageNo", "totalCount"])
+@pytest.mark.parametrize("bad", [False, True, {}, [], 1.8])
+async def test_reject_non_scalar_ids_and_counts(field, bad):
+    body = payload({"poiId": "001"})
+    target = body["response"]["body"]
+    if field not in target:
+        target = target["items"]["item"]
+    target[field] = bad
+    async with MountClient(
+        service_key="mock-key",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=body)),
+    ) as c:
+        with pytest.raises(MountError):
+            await anext(c.iter_records("15097953"))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        rb'"placeNm":"fake\u002bkey"',
+        rb'"nested":[{"fake\u002bkey":0}]',
+        rb'"nested":[{"value":"fake\u00252Bkey"}]',
+        b"<placeNm>fake&#43;key</placeNm>",
+    ],
+)
+async def test_decoded_secret(extra):
+    if extra.startswith(b"<"):
+        content = (
+            b"<response><header><resultCode>0</resultCode></header><body>"
+            b"<pageNo>1</pageNo><totalCount>1</totalCount><items><item><poiId>1</poiId>"
+            + extra
+            + b"</item></items></body></response>"
+        )
+    else:
+        content = (
+            b'{"header":{"resultCode":"0"},"body":{"pageNo":1,"totalCount":1,'
+            b'"items":[{"poiId":1,' + extra + b"}]}}"
+        )
+    async with MountClient(
+        service_key="fake+key",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=content)),
+    ) as c:
+        with pytest.raises(MountError, match="인증키") as exc:
+            await anext(c.iter_records("15097953"))
+    assert "fake" not in str(exc.value)
+
+
+async def test_coordinate_error_keeps_sibling_and_repeated_course():
+    rows = [{"crseId": 7, "lat": lat, "lot": 127} for lat in ("unknown", "37")]
+    async with MountClient(
+        service_key="mock-key",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload(rows, "1", "2"))),
+    ) as c:
+        bad, good = [r async for r in c.iter_records("15097960")]
+    assert bad.source_id == good.source_id == "7"
+    assert bad.latitude is bad.longitude is None and bad.raw["lat"] == "unknown"
+    assert (good.latitude, good.longitude) == (37, 127)

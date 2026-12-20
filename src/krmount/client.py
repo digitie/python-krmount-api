@@ -97,7 +97,11 @@ class MountClient:
     ) -> AsyncIterator[Record]:
         """한 데이터셋을 페이지 순서대로 읽는다. 노면·건강효과의 crseId는 반복될 수 있다."""
         path = OPEN_APIS[dataset_id]
-        if not 1 <= page_size <= 9999 or format not in ("json", "xml"):
+        if (
+            type(page_size) is not int
+            or not 1 <= page_size <= 9999
+            or format not in ("json", "xml")
+        ):
             raise ValueError("잘못된 페이지 크기 또는 형식")
         params = {"numOfRows": str(page_size), "type": format}
         if trail_name:
@@ -127,7 +131,7 @@ class MountClient:
         expected = None
         while True:
             params["pageNo"] = str(page)
-            rows, total = parse_page(await self._request(path, params), page)
+            rows, total = parse_page(await self._request(path, params), page, key=self._key)
             if expected is None:
                 expected = total
             if total != expected or count + len(rows) > total or (not rows and count < total):
