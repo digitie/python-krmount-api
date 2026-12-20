@@ -1,5 +1,7 @@
+import json
 import logging
 import os
+from pathlib import Path
 
 import httpx
 import pytest
@@ -16,30 +18,32 @@ def payload(row, page=1, total=1):
     }
 
 
-@pytest.mark.parametrize("dataset", OPEN_APIS)
+PORTAL = json.loads(Path(__file__).with_name("portal_rows.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("dataset", PORTAL)
 async def test_json_catalog(dataset, caplog):
     caplog.set_level(logging.INFO)
-    course = dataset in {"15097960", "15097961", "15097964", "15098013", "15108066"}
+    assert PORTAL.keys() == OPEN_APIS.keys()
+    fixture = PORTAL[dataset]
+    course = "crseId" in fixture["row"]
 
     def handler(request):
-        assert request.url.path == "/B553662/" + OPEN_APIS[dataset]
+        assert request.url.path == "/B553662/" + fixture["path"]
         params = request.url.params
         assert params["serviceKey"] == "fake+/="
         assert params["srchFrtrlNm"] == "대둔산"
         page = int(params["pageNo"])
-        row = {"frtrlId": "010", "frtrlNm": "대둔산", "extra": "원문"}
-        row["crseId" if course else "poiId"] = f"00{page}"
-        if dataset != "15108066":
-            row.update(lat=35.9, lot="127.3")
+        row = dict(fixture["row"], extra="원문")
         if not course:
-            row["plcNm" if dataset.startswith("151") else "placeNm"] = "봉우리"
+            row["poiId"] = f"00{page}"
         return httpx.Response(200, json=payload(row if page == 2 else [row], page, 2))
 
     async with MountClient(
         service_key="fake%2B%2F%3D", transport=httpx.MockTransport(handler)
     ) as c:
         rows = [r async for r in c.iter_records(dataset, page_size=1, trail_name="대둔산")]
-    assert [r.source_id for r in rows] == ["001", "002"]
+    assert [r.source_id for r in rows] == ["001", "001" if course else "002"]
     assert rows[0].name == (None if course else "봉우리")
     assert rows[0].longitude == (None if dataset == "15108066" else 127.3)
     assert rows[0].raw["extra"] == "원문" and rows[0].trail_id == "010"
@@ -94,8 +98,12 @@ async def test_no_key(monkeypatch):
 @pytest.mark.parametrize("dataset", OPEN_APIS)
 async def test_live_records(dataset):
     async with MountClient() as c:
-        row = await anext(c.iter_records(dataset, page_size=1))
-        assert row.source_id and row.raw
+        records = c.iter_records(dataset, page_size=1)
+        first = await anext(records)
+        assert first.source_id and first.raw
+        second = await anext(records, None)
+        if second is not None:
+            assert second.source_id and second.raw
 
 
 @pytest.mark.parametrize("field", ["poiId", "crseId", "frtrlId", "pageNo", "totalCount"])

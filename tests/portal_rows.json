@@ -1,0 +1,182 @@
+{
+  "15097947": {
+    "path": "fmmtnFrtrlPoiInfoService/getFmmtnFrtrlPoiInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "placeNm": "봉우리"
+    }
+  },
+  "15097948": {
+    "path": "trnspPoiInfoService/getTrnspPoiInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "placeNm": "봉우리"
+    }
+  },
+  "15097949": {
+    "path": "sghtngPoiInfoService/getSghtngPoiInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "placeNm": "봉우리"
+    }
+  },
+  "15097953": {
+    "path": "peakPoiInfoService/getPeakPoiInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "placeNm": "봉우리"
+    }
+  },
+  "15097955": {
+    "path": "frkrdInfoService/getFrkrdInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "placeNm": "봉우리"
+    }
+  },
+  "15097960": {
+    "path": "frtrlRdsfInfoService/getFrtrlRdsfInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "crseId": "001",
+      "lat": 35.9,
+      "lot": "127.3"
+    }
+  },
+  "15097961": {
+    "path": "frtrlEntcRdsfInfoService/getFrtrlEntcRdsfInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "crseId": "001",
+      "lat": 35.9,
+      "lot": "127.3"
+    }
+  },
+  "15097964": {
+    "path": "bkmtnWalrgCrseInfoService/getBkmtnWalrgCrseInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "crseId": "001",
+      "lat": 35.9,
+      "lot": "127.3"
+    }
+  },
+  "15097966": {
+    "path": "poiInfoService/getPoiInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "placeNm": "봉우리"
+    }
+  },
+  "15098010": {
+    "path": "fvsnStsfnFrtrlInfoService/getFvsnStsfnFrtrlInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "placeNm": "봉우리"
+    }
+  },
+  "15098013": {
+    "path": "bkmtnSmtnrCrseInfoService/getBkmtnSmtnrCrseInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "crseId": "001",
+      "lat": 35.9,
+      "lot": "127.3"
+    }
+  },
+  "15108060": {
+    "path": "ntnFrtrlInfoService/getNtnFrtrlInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "plcNm": "봉우리"
+    }
+  },
+  "15108062": {
+    "path": "culturalInfoService/getCulturalInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "plcNm": "봉우리"
+    }
+  },
+  "15108063": {
+    "path": "sceneryInfoService/getSceneryInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "plcNm": "봉우리"
+    }
+  },
+  "15108066": {
+    "path": "hlthEffctInfoService/getHlthEffctInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "crseId": "001"
+    }
+  },
+  "15108067": {
+    "path": "dangerInfoService/getDangerInfoList",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "plcNm": "봉우리"
+    }
+  },
+  "15108069": {
+    "path": "wildInfoService1/getWildInfoList1",
+    "row": {
+      "frtrlId": "010",
+      "frtrlNm": "대둔산",
+      "poiId": "001",
+      "lat": 35.9,
+      "lot": "127.3",
+      "plcNm": "봉우리"
+    }
+  }
+}
