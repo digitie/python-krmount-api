@@ -52,3 +52,22 @@ async def test_live_tracks(dataset):
     assert all(len(seg) >= 2 for t in tracks for seg in t.segments)
     if dataset == "15098177":
         assert len({t.mountain_name for t in tracks if t.mountain_name}) == 100
+
+
+def test_archive_point_budget(monkeypatch):
+    buf = BytesIO()
+    with ZipFile(buf, "w") as z:
+        for name in ("one.gpx", "two.gpx"):
+            z.writestr(name, b"<gpx>" + TRACK + b"</gpx>")
+    monkeypatch.setattr("krmount.gpx._MAX_POINTS", 8)
+    assert len(parse_gpx(buf.getvalue())) == 2
+    monkeypatch.setattr("krmount.gpx._MAX_POINTS", 7)
+    with pytest.raises(ValueError, match="누적"):
+        parse_gpx(buf.getvalue())
+
+
+def test_track_precedence_even_when_empty():
+    route = b'<rte><rtept lat="37" lon="128"/></rte>'
+    assert len(parse_gpx(b"<gpx>" + TRACK + route + b"</gpx>")) == 1
+    with pytest.raises(ValueError, match="경로 없음"):
+        parse_gpx(b"<gpx><trk/>" + route + b"</gpx>")

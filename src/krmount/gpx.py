@@ -12,6 +12,7 @@ from zipfile import ZipFile, is_zipfile
 
 from defusedxml.ElementTree import fromstring
 
+_MAX_POINTS = 4_000_000
 _MAX_MEMBER = 24 * 1024**2
 _MAX_TOTAL = 640 * 1024**2
 MAX_DOWNLOAD = 64 * 1024**2
@@ -47,7 +48,7 @@ def _point(node: Element) -> Point:
     return Point(lon, lat, ele if ele is not None and math.isfinite(ele) else None)
 
 
-def _tracks(data: bytes, member: str) -> Iterator[Track]:
+def _tracks(data: bytes, member: str, remaining: int) -> Iterator[Track]:
     root: Element = fromstring(data, forbid_dtd=True)
     if root.tag.rsplit("}", 1)[-1] != "gpx":
         raise ValueError(f"GPX 형식이 아님: {member}")
@@ -55,12 +56,17 @@ def _tracks(data: bytes, member: str) -> Iterator[Track]:
     for index, node in enumerate(tracks or root.findall("{*}rte"), 1):
         groups = node.findall("{*}trkseg") if tracks else [node]
         tag = "{*}trkpt" if tracks else "{*}rtept"
-        segments = tuple(
-            tuple(_point(p) for p in points) for group in groups if (points := group.findall(tag))
-        )
+        segments = []
+        for group in groups:
+            points = group.findall(tag)
+            remaining -= len(points)
+            if remaining < 0:
+                raise ValueError("GPX 누적 점 수 초과")
+            if points:
+                segments.append(tuple(_point(p) for p in points))
         if segments:
             name = (node.findtext("{*}name") or "").strip() or PurePosixPath(member).stem
-            yield Track(f"{member}#{index}", name, member, segments)
+            yield Track(f"{member}#{index}", name, member, tuple(segments))
 
 
 def iter_gpx(data: bytes) -> Iterator[Track]:
@@ -71,18 +77,21 @@ def iter_gpx(data: bytes) -> Iterator[Track]:
     if not is_zipfile(stream):
         if len(data) > _MAX_MEMBER:
             raise ValueError("GPX 크기 초과")
-        yield from _tracks(data, "track.gpx")
+        yield from _tracks(data, "track.gpx", _MAX_POINTS)
         return
     with ZipFile(stream, metadata_encoding="cp949") as archive:
         members = [m for m in archive.infolist() if m.filename.lower().endswith(".gpx")]
         if not members or len(members) > 10000 or sum(m.file_size for m in members) > _MAX_TOTAL:
             raise ValueError("GPX 파일 수 또는 전체 크기 오류")
         seen: set[str] = set()
+        remaining = _MAX_POINTS
         for member in members:
             if member.file_size > _MAX_MEMBER or member.filename in seen:
                 raise ValueError("GPX 크기 초과 또는 중복 파일")
             seen.add(member.filename)
-            yield from _tracks(archive.read(member), member.filename)
+            for track in _tracks(archive.read(member), member.filename, remaining):
+                remaining -= sum(map(len, track.segments))
+                yield track
 
 
 def parse_gpx(data: bytes) -> tuple[Track, ...]:
