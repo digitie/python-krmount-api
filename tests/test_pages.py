@@ -93,6 +93,10 @@ async def test_broken_body_is_retryable():
         (KEY, None),
         ("-1", None),
         ("", None),
+        ("Tue, 22 Dec 2026 09:00:00 mock-key", None),
+        ("mock-key, 22 Dec 2026 09:00:00 GMT", None),
+        ("Tue, 22 Dec 2026 09:00:00 +99999999999999999999", None),
+        ("Tue, 99 Dec 2026 09:00:00 GMT", None),
     ],
 )
 async def test_retry_after(header, expected):

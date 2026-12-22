@@ -24,12 +24,18 @@ _MAX_METADATA = 1024**2
 _FILE_ID = re.compile(r"FILE_[0-9]{15}")
 # kor-travel-common의 `TRANSIENT_HTTP_STATUSES`와 같다.
 _TRANSIENT_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
+# 표준 HTTP 날짜만 받는다. `parsedate_to_datetime`은 날짜 앞뒤의 다른 글자도 받아들인다.
+_HTTP_DATE = re.compile(
+    r"[A-Z][a-z]{2}, [0-9]{2} [A-Z][a-z]{2} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT"
+)
 
 
 def _retry_after(value: str | None) -> str | None:
     text = (value or "").strip()
     if text.isascii() and text.isdecimal() and len(text) <= 10:
         return text
+    if _HTTP_DATE.fullmatch(text) is None:
+        return None
     try:
         parsedate_to_datetime(text)
     except ValueError:

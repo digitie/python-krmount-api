@@ -115,6 +115,19 @@ async def test_download_of_a_given_file_keeps_its_id():
     assert len(paths) == 2
 
 
+async def test_tracks_of_a_given_file_does_not_look_it_up_again():
+    paths = []
+
+    def handler(request):
+        paths.append((request.url.path, request.url.params["atchFileId"]))
+        return httpx.Response(200, content=archive())
+
+    async with MountClient(transport=httpx.MockTransport(handler)) as c:
+        (track,) = await c.tracks(DATASET, file=PortalFile(DATASET, CURRENT, "제목"))
+    assert track.member == "a.gpx"
+    assert paths == [("/cmm/cmm/fileDownload.do", CURRENT)]
+
+
 async def test_download_limit_is_not_the_metadata_limit():
     big = b"PK\x03\x04" + bytes(2 * 1024**2)
 
