@@ -4,7 +4,7 @@ from zipfile import ZipFile
 import httpx
 import pytest
 
-from krmount import GPX_DATASETS, MountClient
+from krmount import GPX_DATASETS, MountClient, PortalFile
 
 DATASET = "15098177"
 CURRENT = "FILE_000000009999999"
@@ -15,7 +15,7 @@ def metadata(**changes):
         "status": True,
         "atchFileId": CURRENT,
         "fileDetailSn": "1",
-        "dataSetFileDetailInfo": {"publicDataPk": DATASET, "dataNm": " 100대명산.zip "},
+        "dataSetFileDetailInfo": {"publicDataPk": DATASET, "dataNm": " 산림청 100대명산_20220112 "},
     }
     return {**value, **changes}
 
@@ -38,7 +38,11 @@ async def test_download_uses_the_current_file():
 
     async with MountClient(transport=httpx.MockTransport(handler)) as c:
         file = await c.current_file(DATASET)
-        assert (file.dataset_id, file.file_id, file.name) == (DATASET, CURRENT, "100대명산.zip")
+        assert (file.dataset_id, file.file_id, file.title) == (
+            DATASET,
+            CURRENT,
+            "산림청 100대명산_20220112",
+        )
         assert await c.download(DATASET) == archive()
     assert GPX_DATASETS[DATASET] != CURRENT
     lookup, _, download = seen
@@ -86,6 +90,41 @@ async def test_lookup_http_error_and_size_limit():
     async with MountClient(transport=httpx.MockTransport(lambda _: big)) as c:
         with pytest.raises(ValueError, match="크기 초과"):
             await c.current_file(DATASET)
+
+
+async def test_download_of_a_given_file_keeps_its_id():
+    """조회할 때마다 파일이 바뀌어도 기록한 ID의 내용을 받는다."""
+    ids = iter(f"FILE_{n:015d}" for n in range(1, 9))
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        if request.url.path.endswith("selectFileDataDownload.do"):
+            return httpx.Response(200, json=metadata(atchFileId=next(ids)))
+        return httpx.Response(
+            200, content=b"PK\x03\x04" + request.url.params["atchFileId"].encode()
+        )
+
+    async with MountClient(transport=httpx.MockTransport(handler)) as c:
+        file = await c.current_file(DATASET)
+        assert (await c.download(DATASET, file=file))[4:].decode() == file.file_id
+        assert len(paths) == 2
+        for bad in (PortalFile("15098179", file.file_id, ""), PortalFile(DATASET, "x", "")):
+            with pytest.raises(ValueError, match="잘못된 파일 ID"):
+                await c.download(DATASET, file=bad)
+    assert len(paths) == 2
+
+
+async def test_download_limit_is_not_the_metadata_limit():
+    big = b"PK\x03\x04" + bytes(2 * 1024**2)
+
+    def handler(request):
+        if request.url.path.endswith("selectFileDataDownload.do"):
+            return httpx.Response(200, json=metadata())
+        return httpx.Response(200, content=big)
+
+    async with MountClient(transport=httpx.MockTransport(handler)) as c:
+        assert await c.download(DATASET) == big
 
 
 async def test_unknown_dataset_is_not_requested():

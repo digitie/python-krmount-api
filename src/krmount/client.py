@@ -8,6 +8,7 @@ import os
 import re
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from types import TracebackType
 from typing import Literal, Self
 from urllib.parse import quote, unquote
@@ -16,19 +17,36 @@ import httpx
 
 from .catalog import GPX_DATASETS, OPEN_APIS
 from .gpx import MAX_DOWNLOAD, Track, parse_gpx
-from .records import MountError, Record, RecordPage, parse_page
+from .records import MountError, PageMismatchError, Record, RecordPage, parse_page
 
 _PORTAL = "https://www.data.go.kr"
 _MAX_METADATA = 1024**2
+_FILE_ID = re.compile(r"FILE_[0-9]{15}")
+# kor-travel-common의 `TRANSIENT_HTTP_STATUSES`와 같다.
+_TRANSIENT_STATUSES = frozenset({408, 425, 429, 500, 502, 503, 504})
+
+
+def _retry_after(value: str | None) -> str | None:
+    text = (value or "").strip()
+    if text.isascii() and text.isdecimal() and len(text) <= 10:
+        return text
+    try:
+        parsedate_to_datetime(text)
+    except ValueError:
+        return None
+    return text
 
 
 @dataclass(frozen=True, slots=True)
 class PortalFile:
-    """포털이 지금 내려주는 파일. `file_id`가 달라지면 자료가 새로 등록된 것이다."""
+    """포털이 지금 내려주는 파일. `file_id`가 달라지면 자료가 새로 등록된 것이다.
+
+    `title`은 포털의 자료 제목이다. 내려받는 파일의 이름이 아니다.
+    """
 
     dataset_id: str
     file_id: str
-    name: str
+    title: str
 
 
 class MountClient:
@@ -75,32 +93,39 @@ class MountClient:
         try:
             payload = json.loads(data)
             info = payload["dataSetFileDetailInfo"]
-            file_id, name = payload["atchFileId"], info["dataNm"]
+            file_id, title = payload["atchFileId"], info["dataNm"]
             valid = (
                 payload["status"] is True
                 and info["publicDataPk"] == dataset_id
                 and str(payload["fileDetailSn"]) == "1"
-                and re.fullmatch(r"FILE_[0-9]{15}", file_id) is not None
-                and isinstance(name, str)
-                and bool(name.strip())
+                and _FILE_ID.fullmatch(file_id) is not None
+                and isinstance(title, str)
+                and bool(title.strip())
             )
         except (ValueError, KeyError, TypeError, RecursionError):
             valid = False
         if not valid:
             raise ValueError("포털 파일 정보 오류")
-        return PortalFile(dataset_id, file_id, name.strip())
+        return PortalFile(dataset_id, file_id, title.strip())
 
-    async def download(self, dataset_id: str) -> bytes:
-        """현재 파일을 받는다. 조회에 실패하면 옛 파일로 대신하지 않고 예외를 올린다."""
-        file = await self.current_file(dataset_id)
+    async def download(self, dataset_id: str, *, file: PortalFile | None = None) -> bytes:
+        """현재 파일을 받는다. 조회에 실패하면 옛 파일로 대신하지 않고 예외를 올린다.
+
+        파일 ID를 함께 기록하려면 `current_file()`의 결과를 `file`로 준다. 다시 조회하지 않고 그 파일을
+        받으므로 기록한 ID와 내용이 어긋나지 않는다.
+        """
+        if file is None:
+            file = await self.current_file(dataset_id)
+        elif file.dataset_id != dataset_id or _FILE_ID.fullmatch(file.file_id) is None:
+            raise ValueError("다른 자료의 파일이거나 잘못된 파일 ID")
         params = {"atchFileId": file.file_id, "fileDetailSn": "1", "insertDataPrcus": "N"}
         data = await self._public("/cmm/cmm/fileDownload.do", params, MAX_DOWNLOAD)
         if not data.startswith(b"PK\x03\x04"):
             raise ValueError("GPX ZIP 다운로드 실패")
         return data
 
-    async def tracks(self, dataset_id: str) -> tuple[Track, ...]:
-        return await asyncio.to_thread(parse_gpx, await self.download(dataset_id))
+    async def tracks(self, dataset_id: str, *, file: PortalFile | None = None) -> tuple[Track, ...]:
+        return await asyncio.to_thread(parse_gpx, await self.download(dataset_id, file=file))
 
     async def _request(self, path: str, params: dict[str, str]) -> bytes:
         if not self._key:
@@ -118,8 +143,9 @@ class MountClient:
                     status = response.status_code
                     raise MountError(
                         f"OpenAPI HTTP {status}",
-                        status=status,
-                        retryable=status in (408, 429) or status >= 500,
+                        status_code=status,
+                        retry_after=_retry_after(response.headers.get("retry-after")),
+                        retryable=status in _TRANSIENT_STATUSES,
                     )
                 content = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -139,26 +165,26 @@ class MountClient:
         self,
         dataset_id: str,
         *,
-        start_page: int = 1,
-        expected_total: int | None = None,
+        after: RecordPage | None = None,
         page_size: int = 100,
         trail_name: str | None = None,
         place_type: str | None = None,
         difficulty: str | None = None,
         format: Literal["json", "xml"] = "json",
     ) -> AsyncIterator[RecordPage]:
-        """한 페이지씩 읽는다. 실패한 `MountError.page`부터 다시 시작할 수 있다.
+        """한 페이지씩 읽는다. `after`에 마지막으로 받은 페이지를 주면 그다음부터 이어받는다.
 
-        이어받을 때는 앞서 받은 `RecordPage.total`을 `expected_total`로 준다. 그사이 전체 건수가 바뀌었으면
-        실패하므로 서로 다른 시점의 페이지를 섞지 않는다. 필터와 `page_size`는 처음과 같아야 한다.
+        저장본에서 이어받을 때는 `RecordPage(number, total, received, records=())`를 만들어 준다. 이미 다
+        받았으면 요청하지 않고 끝난다. 필터와 `page_size`는 처음과 같아야 한다. 전체 건수가 바뀌었거나
+        실제로 받은 건수가 끝내 맞지 않으면 `PageMismatchError`가 난다.
         """
         path = OPEN_APIS[dataset_id]
-        if (
-            type(start_page) is not int
-            or start_page < 1
-            or (start_page > 1 and expected_total is None)
+        if after is not None and (
+            any(type(n) is not int for n in (after.number, after.total, after.received))
+            or after.number < 1
+            or not 0 <= after.received <= after.total
         ):
-            raise ValueError("잘못된 시작 페이지 또는 전체 건수 누락")
+            raise ValueError("잘못된 이어받기 위치")
         if (
             type(page_size) is not int
             or not 1 <= page_size <= 9999
@@ -188,10 +214,11 @@ class MountClient:
                 raise ValueError("난이도 필터 미지원")
             params["srchDgdfCd"] = difficulty
 
-        page = start_page
-        # 앞선 페이지는 모두 가득 찼다고 본다. 아니었다면 마지막에 전체 건수가 맞지 않아 실패한다.
-        count = (start_page - 1) * page_size
-        expected = expected_total
+        if after is not None and after.received == after.total:
+            return
+        page = after.number + 1 if after else 1
+        count = after.received if after else 0
+        expected = after.total if after else None
         while True:
             params["pageNo"] = str(page)
             try:
@@ -200,11 +227,11 @@ class MountClient:
                     expected = total
                 count += len(rows)
                 if total != expected or count > total or (not rows and count < total):
-                    raise MountError("OpenAPI 전체 건수와 페이지 불일치")
+                    raise PageMismatchError("OpenAPI 전체 건수와 페이지 불일치")
             except MountError as error:
                 error.page = page
                 raise
-            yield RecordPage(page, total, tuple(rows))
+            yield RecordPage(page, total, count, tuple(rows))
             if count == total:
                 break
             page += 1
