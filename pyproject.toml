@@ -7,7 +7,7 @@ name = "python-krmount-api"
 version = "0.2.0"
 description = "한국등산·트레킹지원센터 숲길 GPX 및 OpenAPI 비동기 클라이언트"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = ["defusedxml>=0.7.1", "httpx>=0.27"]
 
 [project.optional-dependencies]
