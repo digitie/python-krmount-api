@@ -12,7 +12,24 @@ from defusedxml.ElementTree import fromstring
 
 
 class MountError(Exception):
-    """서비스 오류. 인증키가 들어갈 수 있는 URL과 응답 원문은 포함하지 않는다."""
+    """서비스 오류. 인증키가 들어갈 수 있는 URL과 응답 원문은 포함하지 않는다.
+
+    `status`는 HTTP 응답 코드이고 연결 실패와 본문 오류에는 없다. `page`는 실패한 페이지다.
+    `retryable`은 연결 실패와 HTTP 408·429·5xx에서만 참이다. 본문 오류는 원인을 구분할 수 없어 거짓이다.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        page: int | None = None,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.page = page
+        self.retryable = retryable
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +41,13 @@ class Record:
     latitude: float | None
     longitude: float | None
     raw: dict[str, object] = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class RecordPage:
+    number: int
+    total: int
+    records: tuple[Record, ...]
 
 
 def _text(value: object) -> str | None:

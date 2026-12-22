@@ -24,6 +24,8 @@ asyncio.run(main())
 
 `download(dataset_id)`는 원본 ZIP 바이트를 반환한다. `parse_gpx(data)`는 단일 GPX 또는 ZIP을 읽어 트랙 튜플을 반환한다. 전국 주요 봉우리처럼 큰 자료는 동기 반복자 `iter_gpx(data)`를 별도 작업 스레드에서 소비하면 한 번에 보유하는 트랙 수를 줄일 수 있다. ZIP은 64 MiB, 개별 GPX는 24 MiB, GPX 합계는 640 MiB와 10,000개까지 허용한다. 파일을 디스크에 풀지 않는다.
 
+내려받을 때마다 포털에서 데이터 번호의 현재 파일을 먼저 조회한다. 공급자가 자료를 다시 올려도 새 파일을 받는다. `current_file(dataset_id)`는 내려받지 않고 파일 ID와 이름만 돌려주므로 자료가 바뀌었는지 볼 때 쓴다. 조회에 실패하면 예전 파일로 대신하지 않고 예외를 올린다. `GPX_DATASETS`의 파일 ID는 마지막으로 검증한 값이며 내려받기에는 쓰지 않는다.
+
 `Track.member`는 원본 파일 경로, `source_id`는 경로와 문서 내 트랙 순번을 합친 값이다. 다른 자료와 구분할 때는 데이터 번호를 함께 사용한다. 이름이 비었으면 파일명에서 확장자를 뺀다. 점은 WGS84 경도·위도와 선택 고도(`ele`)를 보존한다. 트랙이 없는 문서에서는 경로를 읽는다. 구간 사이를 선으로 잇지 않는다. 웨이포인트는 경로에 넣지 않는다.
 
 ## OpenAPI
@@ -39,5 +41,29 @@ async with MountClient() as client:
 - `format="json"`이 기본이고 `"xml"`도 지원한다. `place_type`은 장소유형 검색을 제공하는 API에만, `difficulty`는 건강효과 자료에만 쓴다.
 - `Record.source_id`는 `poiId` 또는 `crseId`다. 노면·코스 자료에는 같은 코스의 여러 지점이 있을 수 있다. `raw`에 원본 필드를 보존한다. 건강효과 자료는 좌표가 없다.
 - 서비스 오류, 응답 형식 오류, 조회 도중 전체 건수가 바뀐 경우 `MountError`가 발생한다. 처리 도중 실패한 목록을 완전한 자료로 사용하지 않는다.
+
+### 실패와 이어받기
+
+`MountError`에는 HTTP 코드 `status`, 실패한 페이지 `page`, 다시 시도할 만한지를 나타내는 `retryable`이 있다. `retryable`은 연결 실패와 HTTP 408·429·5xx에서만 참이다. 라이브러리는 스스로 재시도하지 않는다.
+
+`iter_pages()`는 페이지 단위로 돌려준다. 받은 페이지를 저장해 두면 실패한 페이지부터 이어받을 수 있다.
+
+```python
+start, total = 1, None
+while True:
+    try:
+        async for page in client.iter_pages(
+            "15097947", page_size=1000, start_page=start, expected_total=total
+        ):
+            save(page.number, page.records)
+            start, total = page.number + 1, page.total
+        break
+    except MountError as error:
+        if not error.retryable:
+            raise
+        await asyncio.sleep(60)
+```
+
+이어받는 사이 전체 건수가 바뀌면 실패한다. 이때는 저장한 페이지를 버리고 처음부터 받는다. 건수가 같은 채 내용만 바뀐 경우는 알 수 없으므로 저장한 페이지를 오래 두지 않는다.
 
 [데이터 번호와 검증 기록](docs/map-1691.md)을 참고한다. 개발용 설치는 `python -m pip install -e '.[dev]'`, 기본 검사는 `pytest`, 실조회는 `pytest -m live`로 실행한다.
