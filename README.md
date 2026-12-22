@@ -1,6 +1,6 @@
 # python-krmount-api
 
-[한국등산·트레킹지원센터 공개 자료](https://komount.or.kr/html/index.do?html=public_data2)를 읽는 비공식 Python 3.11+ 비동기 라이브러리다. GPX ZIP 6종은 인증 없이 받을 수 있다. OpenAPI 17종은 공공데이터포털에서 해당 서비스의 활용 승인을 받은 키가 필요하다.
+[한국등산·트레킹지원센터 공개 자료](https://komount.or.kr/html/index.do?html=public_data2)를 읽는 비공식 Python 3.12+ 비동기 라이브러리다. GPX ZIP 6종은 인증 없이 받을 수 있다. OpenAPI 17종은 공공데이터포털에서 해당 서비스의 활용 승인을 받은 키가 필요하다.
 
 ## 설치와 조회
 
